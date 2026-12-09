@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SIGAP Ruang - Kampus USU Padang Bulan</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Header & Navigasi Utama Web -->
+  <header class="navbar">
+    <div class="nav-container">
+      <div class="brand-badge">
+        <span class="dot"></span>
+        <div>
+          <strong>SIGAP Ruang</strong>
+          <small>Sistem Pelaporan Fasilitas Kampus USU Padang Bulan</small>
+        </div>
+      </div>
+
+      <div class="nav-right">
+        <div class="points-pill" id="userPointsBadge">⭐ 120 Poin</div>
+        <div class="mode-buttons">
+          <button id="btnModePelapor" class="mode-btn active" onclick="switchAppMode('pelapor')">
+            🌐 Portal Sivitas (Pelapor)
+          </button>
+          <button id="btnModeAdmin" class="mode-btn" onclick="switchAppMode('admin')">
+            🖥️ Dasbor Sarpras USU
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Toast Notifikasi -->
+  <div id="toastNotification" class="toast hidden"></div>
+
+  <!-- Modal Input Bukti Perbaikan Admin -->
+  <div id="proofModal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <h3>Konfirmasi Penyelesaian Tiket</h3>
+      <p>Masukkan keterangan dokumentasi perbaikan (After) yang akan ditampilkan kepada pelapor:</p>
+      <textarea id="proofNoteInput" rows="3">Fasilitas telah diperbaiki oleh teknisi kampus dan aman digunakan kembali.</textarea>
+      <div class="modal-actions">
+        <button class="btn-secondary" onclick="closeProofModal()">Batal</button>
+        <button class="btn-primary-sm" onclick="confirmFinishTicket()">Simpan & Selesaikan</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================
+       MODE 1: PORTAL WEB PELAPOR (SIVITAS AKADEMIKA USU)
+       ========================================================= -->
+  <main id="pelaporView" class="container">
+    <!-- Sub-Navigasi Menu Pelapor -->
+    <div class="sub-nav">
+      <div class="sub-nav-tabs">
+        <button class="tab-btn active" onclick="switchPortalTab('tabPeta', this)">
+          🗺️ Peta & Laporan Kampus
+        </button>
+        <button class="tab-btn" onclick="switchPortalTab('tabLapor', this)">
+          📸 Buat Laporan Baru
+        </button>
+        <button class="tab-btn" onclick="switchPortalTab('tabRiwayat', this)">
+          📋 Riwayat & Bukti Perbaikan
+        </button>
+      </div>
+      <div class="user-chip">
+        <span>👤 <strong>Nabilah Putri Ayli</strong> (Ilmu Komputer • Fasilkom-TI)</span>
+      </div>
+    </div>
+
+    <!-- TAB 1: PETA & LIVE HAZARD MAP (TATA LETAK WEB 2 KOLOM) -->
+    <section id="tabPeta" class="tab-content active">
+      <div class="web-grid-map">
+        <!-- Kolom Kiri: Peta Interaktif Kampus USU -->
+        <div class="panel-card">
+          <div class="panel-header">
+            <div>
+              <h2>Live Hazard Map Kampus USU</h2>
+              <p>Klik atau pantau titik lokasi laporan kerusakan di area Padang Bulan</p>
+            </div>
+            <span class="geofence-badge">Geofence Aktif</span>
+          </div>
+
+          <div class="campus-map">
+            <div class="map-label-area">Area Geofence: Kampus USU Padang Bulan</div>
+            <div class="road-horizontal"></div>
+            <div class="road-vertical"></div>
+
+            <div class="building b-rektorat">Biro Pusat / Rektorat</div>
+            <div class="building b-fasilkom">Fasilkom-TI</div>
+            <div class="building b-perpus">Perpustakaan Pusat</div>
+            <div class="building b-feb">FEB & FIB</div>
+            <div class="building b-teknik">FT & FMIPA</div>
+
+            <!-- Pin Marker Otomatis dari JS -->
+            <div id="mapPinsContainer"></div>
+          </div>
+
+          <div class="map-legend">
+            <span><i class="legend-dot red"></i> Menunggu Tindak Lanjut</span>
+            <span><i class="legend-dot yellow"></i> Sedang Diproses</span>
+            <span><i class="legend-dot green"></i> Selesai Diperbaiki</span>
+          </div>
+        </div>
+
+        <!-- Kolom Kanan: Daftar Laporan & Validasi Komunitas -->
+        <div class="panel-card">
+          <div class="panel-header">
+            <h2>Laporan Terkini Kampus</h2>
+            <span class="count-badge" id="reportCountLabel">0 Laporan</span>
+          </div>
+
+          <div class="filter-bar">
+            <button class="filter-chip active" onclick="filterReports('all', this)">Semua</button>
+            <button class="filter-chip" onclick="filterReports('Menunggu', this)">🔴 Menunggu</button>
+            <button class="filter-chip" onclick="filterReports('Diproses', this)">🟡 Diproses</button>
+            <button class="filter-chip" onclick="filterReports('Selesai', this)">🟢 Selesai</button>
+          </div>
+
+          <div id="reportListContainer" class="report-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: LAPOR CEPAT & AUTO-GEOTAGGING (TATA LETAK WEB 2 KOLOM) -->
+    <section id="tabLapor" class="tab-content">
+      <div class="panel-card">
+        <div class="geofence-bar">
+          <div>
+            <strong>Verifikasi Lokasi GPS (Geofencing Kampus)</strong>
+            <p>Uji simulasi posisi perangkat pelapor di dalam atau di luar area Kampus USU</p>
+          </div>
+          <div class="geo-toggle">
+            <button id="geoInsideBtn" class="geo-btn active" onclick="setGeofence(true)">
+              ✅ Dalam Kampus USU
+            </button>
+            <button id="geoOutsideBtn" class="geo-btn" onclick="setGeofence(false)">
+              🚫 Luar Kampus
+            </button>
+          </div>
+        </div>
+
+        <!-- Peringatan Jika di Luar Kampus -->
+        <div id="geofenceBlockedBox" class="blocked-card hidden">
+          <div class="blocked-icon">⛔</div>
+          <h3>Di Luar Zona Layanan Kampus</h3>
+          <p>
+            Sistem mendeteksi lokasi Anda berada di luar pagar <strong>Kampus USU Padang Bulan</strong>.
+            SIGAP Ruang hanya menerima laporan kerusakan fasilitas dan lingkungan di dalam area kampus.
+          </p>
+        </div>
+
+        <!-- Form Pelaporan Web 2 Kolom -->
+        <form id="reportForm" class="report-form-grid" onsubmit="submitReport(event)">
+          <!-- Kolom Kiri: Simulasi Kamera Geotagging -->
+          <div class="camera-column">
+            <label class="field-label">Bukti Foto Langsung (Auto-Geotagging)</label>
+            <div class="camera-box">
+              <div class="camera-overlay-top">
+                <span class="gps-tag">📍 Dalam Geofence: Kampus USU</span>
+              </div>
+              <div class="camera-crosshair">
+                <span>📷 Kamera Langsung Aktif</span>
+                <small>Unggah dari galeri dinonaktifkan untuk mencegah laporan fiktif</small>
+              </div>
+              <div class="camera-watermark" id="cameraWatermark">
+                3.5625° N, 98.6565° E • Memuat waktu...
+              </div>
+            </div>
+            <div class="routing-box">
+              <span>🔀 Unit Tujuan Otomatis (Auto-Routing):</span>
+              <strong id="autoRoutingTarget">Sub-bagian Perlengkapan & Sarpras Fakultas</strong>
+            </div>
+          </div>
+
+          <!-- Kolom Kanan: Detail Laporan -->
+          <div class="inputs-column">
+            <div class="form-row-2">
+              <div>
+                <label class="field-label">Lokasi Gedung / Titik Kampus</label>
+                <select id="inputLocation" onchange="updateAutoRouting()" required>
+                  <option value="Fasilkom-TI (Gedung C)" data-x="72" data-y="28">Fasilkom-TI (Gedung C)</option>
+                  <option value="Perpustakaan Pusat USU" data-x="52" data-y="54">Perpustakaan Pusat USU</option>
+                  <option value="Biro Pusat Administrasi / Rektorat" data-x="25" data-y="25">Biro Pusat / Rektorat</option>
+                  <option value="Area Parkir FIB & FEB" data-x="28" data-y="74">Area Parkir FIB & FEB</option>
+                  <option value="Jalan Lingkar FT & FMIPA" data-x="75" data-y="72">Jalan Lingkar FT & FMIPA</option>
+                </select>
+              </div>
+
+              <div>
+                <label class="field-label">Kategori Masalah</label>
+                <select id="inputCategory" onchange="updateAutoRouting()" required>
+                  <option value="Infrastruktur Gedung">Infrastruktur & Fasilitas Gedung</option>
+                  <option value="Listrik & Penerangan">Listrik, AC & Penerangan Jalan</option>
+                  <option value="Kebersihan & Pertamanan">Kebersihan, Drainase & Sampah</option>
+                  <option value="K3L & Bahaya Fisik">K3L / Bahaya Fisik (Kabel/Pohon Tumbang)</option>
+                </select>
+              </div>
+            </div>
+
+            <label class="field-label">Judul Singkat Laporan</label>
+            <input type="text" id="inputTitle" placeholder="Contoh: AC Ruang Kuliah Bocor / Tiang Lampu Miring" required />
+
+            <label class="field-label">Deskripsi Kondisi Lapangan</label>
+            <textarea id="inputDesc" rows="4" placeholder="Jelaskan detail kerusakan atau potensi bahaya secara singkat..." required></textarea>
+
+            <button type="submit" class="btn-primary">Kirim Laporan ke Unit Sarpras</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- TAB 3: RIWAYAT & BUKTI BEFORE-AFTER -->
+    <section id="tabRiwayat" class="tab-content">
+      <div class="panel-card">
+        <div class="profile-banner">
+          <div>
+            <h2>Riwayat Pelaporan & Dokumentasi Perbaikan</h2>
+            <p>Pelapor: <strong>Nabilah Putri Ayli</strong> • Ilmu Komputer, Fasilkom-TI USU</p>
+          </div>
+          <div class="badge-level">🏅 Pelapor Aktif</div>
+        </div>
+
+        <div id="historyContainer" class="history-grid"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- =========================================================
+       MODE 2: DASBOR ADMIN & PENGELOLA INTERNAL KAMPUS USU
+       ========================================================= -->
+  <main id="adminView" class="container hidden">
+    <div class="admin-header">
+      <div>
+        <h2>Dasbor Manajemen Tiket & Fasilitas Kampus USU</h2>
+        <p>Urutan penanganan otomatis berdasarkan algoritma <strong>Weighted Scoring</strong></p>
+      </div>
+      <div class="formula-note">
+        Rumus Skor: <code>(Bobot Bahaya × 10) + (Upvote × 3) + (Durasi Jam × 0.5)</code>
+      </div>
+    </div>
+
+    <!-- Kartu Statistik -->
+    <div class="stats-grid">
+      <div class="stat-card">
+        <span>Total Laporan Kampus</span>
+        <strong id="statTotal">0</strong>
+      </div>
+      <div class="stat-card red">
+        <span>Menunggu Tindak Lanjut</span>
+        <strong id="statMenunggu">0</strong>
+      </div>
+      <div class="stat-card yellow">
+        <span>Sedang Diproses</span>
+        <strong id="statDiproses">0</strong>
+      </div>
+      <div class="stat-card green">
+        <span>Selesai Diperbaiki</span>
+        <strong id="statSelesai">0</strong>
+      </div>
+    </div>
+
+    <!-- Tabel Antrean Prioritas -->
+    <div class="table-card">
+      <table>
+        <thead>
+          <tr>
+            <th>Skor Prioritas</th>
+            <th>Laporan & Lokasi Kampus</th>
+            <th>Unit Tujuan (Auto-Routing)</th>
+            <th>Validasi</th>
+            <th>Status</th>
+            <th>Aksi Petugas</th>
+          </tr>
+        </thead>
+        <tbody id="adminTableBody"></tbody>
+      </table>
+    </div>
+  </main>
+
+  <script src="script.js"></script>
+</body>
+</html>
