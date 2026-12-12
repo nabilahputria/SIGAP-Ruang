@@ -49,7 +49,28 @@ let reports = [
 
 let votedIds = new Set();
 let currentFilter = "all";
-let userPoints = 120;
+let userPoints = 340;
+const USER_NAME = "Nabilah Putri Ayli";
+
+// Statistik kontribusi untuk lencana & profil
+let profileStats = { validPhotos: 5, quickElectric: 1, validUpvotes: 10 };
+
+// Riwayat perolehan poin (terbaru di atas)
+let pointHistory = [
+  { title: "Laporan Tervalidasi: Tiang Lampu Miring", date: "26 Nov 2026", pts: 50 },
+  { title: "Laporan Selesai: Kabel Menjuntai Fasilkom-TI", date: "22 Nov 2026", pts: 75 },
+  { title: "Validasi Komunitas (Upvote Akurat)", date: "20 Nov 2026", pts: 15 }
+];
+
+function todayLabel() {
+  return new Date().toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" });
+}
+
+function addPoints(title, pts) {
+  userPoints += pts;
+  pointHistory.unshift({ title, date: todayLabel(), pts });
+  document.getElementById("userPointsBadge").textContent = `⭐ ${userPoints} Poin`;
+}
 let pendingFinishId = null;
 
 // Toast Notifikasi
@@ -102,6 +123,7 @@ function switchPortalTab(tabId, btnEl) {
   btnEl.classList.add("active");
 
   if (tabId === "tabRiwayat") renderHistory();
+  if (tabId === "tabProfil") renderProfile();
 }
 
 // Filter Status pada Live Hazard Map
@@ -110,6 +132,7 @@ function filterReports(status, chipEl) {
   document.querySelectorAll(".filter-chip").forEach((c) => c.classList.remove("active"));
   chipEl.classList.add("active");
   renderPortalMapAndList();
+renderProfile();
 }
 
 // Render Peta & Daftar Laporan di Portal Web
@@ -171,11 +194,14 @@ function toggleUpvote(id) {
   if (votedIds.has(id)) {
     votedIds.delete(id);
     target.upvotes -= 1;
+    profileStats.validUpvotes = Math.max(0, profileStats.validUpvotes - 1);
   } else {
     votedIds.add(id);
     target.upvotes += 1;
+    profileStats.validUpvotes += 1;
   }
   renderPortalMapAndList();
+renderProfile();
 }
 
 // Simulasi Geofencing Kampus USU (Dalam vs Luar Pagar Kampus)
@@ -248,9 +274,11 @@ function submitReport(e) {
     afterProof: null
   };
 
+  newReport.mine = true;
   reports.unshift(newReport);
-  userPoints += 15;
-  document.getElementById("userPointsBadge").textContent = `⭐ ${userPoints} Poin`;
+  profileStats.validPhotos += 1;
+  if (category === "Listrik & Penerangan" || category === "K3L & Bahaya Fisik") profileStats.quickElectric += 1;
+  addPoints(`Laporan Baru: ${title}`, 15);
 
   e.target.reset();
   updateAutoRouting();
@@ -260,6 +288,7 @@ function submitReport(e) {
   const firstTabBtn = document.querySelector(".sub-nav-tabs .tab-btn");
   switchPortalTab("tabPeta", firstTabBtn);
   renderPortalMapAndList();
+renderProfile();
 }
 
 // Render Tab Riwayat
@@ -333,6 +362,7 @@ function processTicket(id) {
   showToast(`🟡 Tiket "${item.title}" sedang diproses petugas.`);
   renderAdminDashboard();
   renderPortalMapAndList();
+renderProfile();
 }
 
 // Modal Bukti Penyelesaian Tiket
@@ -354,10 +384,13 @@ function confirmFinishTicket() {
   item.status = "Selesai";
   item.afterProof = note || "Perbaikan selesai dilakukan oleh tim Sarpras USU.";
 
+  if (item.mine) addPoints(`Laporan Selesai: ${item.title}`, 75);
+
   closeProofModal();
   showToast(`🟢 Tiket "${item.title}" ditandai selesai.`);
   renderAdminDashboard();
   renderPortalMapAndList();
+renderProfile();
 }
 
 // Update Watermark Waktu Kamera Geotagging
@@ -368,8 +401,62 @@ function updateCameraClock() {
   wm.textContent = `3.5625° N, 98.6565° E • ${now.toLocaleTimeString("id-ID")} WIB`;
 }
 
+// ===== Profil Kontributor =====
+const LEVEL_STEP = 100; // setiap 100 poin naik 1 level
+
+function getRankTitle(level) {
+  if (level >= 3) return "🛡️ Duta Kampus";
+  if (level === 2) return "🌟 Pelapor Aktif";
+  return "🌱 Pelapor Baru";
+}
+
+function renderProfile() {
+  const level = Math.max(1, Math.floor(userPoints / LEVEL_STEP));
+  const into = userPoints - level * LEVEL_STEP;
+  const pct = Math.max(0, Math.min(100, (into / LEVEL_STEP) * 100));
+
+  document.getElementById("profPoints").textContent = userPoints;
+  document.getElementById("profLevel").textContent = `Level ${level}`;
+  document.getElementById("profRank").textContent = getRankTitle(level);
+  document.getElementById("profLevelFill").style.width = `${pct}%`;
+  document.getElementById("profLevelHint").textContent =
+    `${(level + 1) * LEVEL_STEP - userPoints} poin lagi menuju Level ${level + 1}`;
+  document.getElementById("profAvatar").textContent = USER_NAME.split(" ")
+    .slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+
+  const mine = reports.filter((r) => r.mine);
+  document.getElementById("profStatReports").textContent = mine.length + 3;
+  document.getElementById("profStatDone").textContent = mine.filter((r) => r.status === "Selesai").length + 1;
+  document.getElementById("profStatVotes").textContent = profileStats.validUpvotes;
+
+  const badges = [
+    { icon: "👁️", name: "Mata Elang", color: "green", desc: "5+ Foto Valid", val: profileStats.validPhotos, goal: 5 },
+    { icon: "⚡", name: "Tanggap Cepat", color: "amber", desc: "Lapor Bahaya Listrik", val: profileStats.quickElectric, goal: 1 },
+    { icon: "👥", name: "Warga Peduli", color: "blue", desc: "10+ Upvote Valid", val: profileStats.validUpvotes, goal: 10 }
+  ];
+  document.getElementById("badgeContainer").innerHTML = badges.map((b) => {
+    const done = b.val >= b.goal;
+    const pctB = Math.min(100, (b.val / b.goal) * 100);
+    return `
+      <div class="badge-card badge-${b.color} ${done ? "" : "locked"}">
+        <div class="badge-icon">${b.icon}</div>
+        <strong>${b.name}</strong>
+        <small>${b.desc}</small>
+        <div class="badge-progress"><div style="width:${pctB}%"></div></div>
+        <small>${done ? "Terbuka ✓" : `${b.val}/${b.goal}`}</small>
+      </div>`;
+  }).join("");
+
+  document.getElementById("pointHistoryList").innerHTML = pointHistory.map((p) => `
+    <div class="point-item">
+      <div><strong>${p.title}</strong><small>${p.date}</small></div>
+      <span class="point-plus">+${p.pts}</span>
+    </div>`).join("");
+}
+
 // Inisialisasi Awal
 setInterval(updateCameraClock, 1000);
 updateCameraClock();
 updateAutoRouting();
 renderPortalMapAndList();
+renderProfile();

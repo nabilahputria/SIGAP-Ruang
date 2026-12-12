@@ -19,7 +19,7 @@
       </div>
 
       <div class="nav-right">
-        <div class="points-pill" id="userPointsBadge">⭐ 120 Poin</div>
+        <div class="points-pill" id="userPointsBadge">⭐ 340 Poin</div>
         <div class="mode-buttons">
           <button id="btnModePelapor" class="mode-btn active" onclick="switchAppMode('pelapor')">
             🌐 Portal Sivitas (Pelapor)
@@ -63,6 +63,9 @@
         </button>
         <button class="tab-btn" onclick="switchPortalTab('tabRiwayat', this)">
           📋 Riwayat & Bukti Perbaikan
+        </button>
+        <button class="tab-btn" onclick="switchPortalTab('tabProfil', this)">
+          👤 Profil
         </button>
       </div>
       <div class="user-chip">
@@ -224,6 +227,52 @@
         </div>
 
         <div id="historyContainer" class="history-grid"></div>
+      </div>
+    </section>
+    <!-- TAB 4: PROFIL KONTRIBUTOR -->
+    <section id="tabProfil" class="tab-content">
+      <div class="profile-grid">
+        <!-- Kolom Kiri: Kartu Identitas -->
+        <aside class="profile-hero">
+          <div class="avatar" id="profAvatar">NP</div>
+          <span class="verified-tag">✔ MAHASISWA TERVERIFIKASI</span>
+          <h2>Nabilah Putri Ayli</h2>
+          <p class="prof-sub">NIM 241401091 • Ilmu Komputer USU</p>
+
+          <div class="points-box">
+            <div>
+              <small>Total Poin Kontribusi</small>
+              <div class="points-big"><span id="profPoints">340</span> <em>Poin</em></div>
+            </div>
+            <span class="duta-badge" id="profRank">🛡️ Duta Kampus</span>
+          </div>
+
+          <div class="level-row">
+            <span id="profLevel">Level 3</span>
+            <span>Top 5% Pelapor</span>
+          </div>
+          <div class="level-bar"><div id="profLevelFill" class="level-fill"></div></div>
+          <small class="level-hint" id="profLevelHint"></small>
+
+          <div class="prof-stats">
+            <div><strong id="profStatReports">0</strong><span>Laporan</span></div>
+            <div><strong id="profStatDone">0</strong><span>Selesai</span></div>
+            <div><strong id="profStatVotes">0</strong><span>Dukungan</span></div>
+          </div>
+        </aside>
+
+        <!-- Kolom Kanan: Lencana & Riwayat Poin -->
+        <div class="profile-main">
+          <div class="panel-card">
+            <h3 class="section-label">Lencana Kontributor</h3>
+            <div id="badgeContainer" class="badge-grid"></div>
+          </div>
+
+          <div class="panel-card">
+            <h3 class="section-label">Riwayat Perolehan Poin</h3>
+            <div id="pointHistoryList" class="point-list"></div>
+          </div>
+        </div>
       </div>
     </section>
   </main>
