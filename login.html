@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Masuk - SIGAP Ruang</title>
+  <link rel="stylesheet" href="style.css" />
+  <style>
+    .auth-wrap { min-height: 100vh; display: grid; place-items: center; padding: 20px; }
+    .auth-card { width: 100%; max-width: 420px; background: var(--card); border: 1px solid var(--border); border-radius: 16px; padding: 28px; box-shadow: 0 10px 30px rgba(15,23,42,.08); }
+    .auth-card h1 { font-size: 22px; margin-bottom: 4px; }
+    .auth-card .sub { color: var(--muted); font-size: 13px; margin-bottom: 18px; }
+    .auth-tabs { display: flex; gap: 6px; background: var(--bg); padding: 4px; border-radius: 10px; margin-bottom: 16px; }
+    .auth-tabs button { flex: 1; border: none; background: none; padding: 9px; border-radius: 8px; font-weight: 700; cursor: pointer; color: var(--muted); }
+    .auth-tabs button.active { background: #fff; color: var(--primary); box-shadow: 0 1px 4px rgba(0,0,0,.1); }
+    .auth-card input { width: 100%; padding: 11px 12px; border: 1px solid var(--border); border-radius: 10px; font-size: 14px; margin-bottom: 12px; }
+    .auth-card .btn-primary { margin-top: 4px; cursor: pointer; }
+    .auth-card .btn-primary:disabled { opacity: .6; cursor: wait; }
+    .auth-error { color: var(--red); font-size: 13px; margin-bottom: 10px; min-height: 18px; }
+  </style>
+</head>
+<body>
+  <div class="auth-wrap">
+    <div class="auth-card">
+      <h1>SIGAP Ruang</h1>
+      <p class="sub">Sistem Pelaporan Fasilitas Kampus USU Padang Bulan</p>
+
+      <div class="auth-tabs">
+        <button id="tabLogin" class="active" type="button" onclick="setMode('login')">Masuk</button>
+        <button id="tabRegister" type="button" onclick="setMode('register')">Daftar</button>
+      </div>
+
+      <form id="authForm">
+        <div id="registerFields" class="hidden">
+          <label class="field-label">Nama Lengkap</label>
+          <input type="text" id="fNama" autocomplete="name" />
+          <label class="field-label">NIM</label>
+          <input type="text" id="fNim" inputmode="numeric" />
+          <label class="field-label">Fakultas / Program Studi</label>
+          <input type="text" id="fFakultas" placeholder="Contoh: Ilmu Komputer - Fasilkom-TI" />
+        </div>
+        <label class="field-label">Email</label>
+        <input type="email" id="fEmail" required autocomplete="email" />
+        <label class="field-label">Password</label>
+        <input type="password" id="fPassword" required minlength="6" autocomplete="current-password" />
+        <div class="auth-error" id="authError"></div>
+        <button type="submit" class="btn-primary" id="authBtn">Masuk</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+  <script src="common.js"></script>
+  <script>
+    let mode = "login";
+    const $ = (id) => document.getElementById(id);
+
+    function setMode(m) {
+      mode = m;
+      $("tabLogin").classList.toggle("active", m === "login");
+      $("tabRegister").classList.toggle("active", m === "register");
+      $("registerFields").classList.toggle("hidden", m !== "register");
+      $("authBtn").textContent = m === "login" ? "Masuk" : "Daftar Akun";
+      $("authError").textContent = "";
+    }
+
+    function pesanError(msg) {
+      if (/invalid login/i.test(msg)) return "Email atau password salah.";
+      if (/already registered/i.test(msg)) return "Email sudah terdaftar. Silakan masuk.";
+      if (/at least 6/i.test(msg)) return "Password minimal 6 karakter.";
+      return msg;
+    }
+
+    $("authForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = $("authBtn");
+      btn.disabled = true;
+      $("authError").textContent = "";
+      const email = $("fEmail").value.trim();
+      const password = $("fPassword").value;
+      try {
+        let res;
+        if (mode === "login") {
+          res = await sb.auth.signInWithPassword({ email, password });
+        } else {
+          const nama = $("fNama").value.trim();
+          if (!nama) throw new Error("Nama lengkap wajib diisi.");
+          res = await sb.auth.signUp({ email, password,
+            options: { data: { nama, nim: $("fNim").value.trim(), fakultas: $("fFakultas").value.trim() } } });
+        }
+        if (res.error) throw res.error;
+        if (!res.data.session) throw new Error("Akun dibuat, tapi belum aktif. Matikan 'Confirm email' di Supabase.");
+        await goByRole(res.data.user);
+      } catch (err) {
+        $("authError").textContent = pesanError(err.message || String(err));
+        btn.disabled = false;
+      }
+    });
+
+    // Jika sudah login, langsung arahkan sesuai role
+    sb.auth.getSession().then(({ data }) => { if (data.session) goByRole(data.session.user); });
+  </script>
+</body>
+</html>

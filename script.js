@@ -1,157 +1,72 @@
-// Data awal laporan internal Kampus USU Padang Bulan
-let reports = [
-  {
-    id: 1,
-    title: "Kabel Listrik Menjuntai Dekat Parkiran",
-    location: "Fasilkom-TI (Gedung C)",
-    category: "K3L & Bahaya Fisik",
-    unit: "Unit K3L & Teknisi Listrik USU",
-    desc: "Kabel melintang rendah di jalur pejalan kaki menuju gedung kuliah.",
-    severityWeight: 5, // Skala 1-5
-    upvotes: 14,
-    hoursPending: 6,
-    status: "Menunggu",
-    x: 74,
-    y: 32,
-    afterProof: null
-  },
-  {
-    id: 2,
-    title: "Tiang Lampu Jalan Kampus Miring",
-    location: "Perpustakaan Pusat USU",
-    category: "Listrik & Penerangan",
-    unit: "Biro Aset & Sarpras Rektorat",
-    desc: "Pondasi tiang lampu miring ke arah badan jalan lingkar perpustakaan.",
-    severityWeight: 4,
-    upvotes: 9,
-    hoursPending: 12,
-    status: "Diproses",
-    x: 52,
-    y: 52,
-    afterProof: null
-  },
-  {
-    id: 3,
-    title: "Saluran Drainase Tersumbat Daun & Sampah",
-    location: "Area Parkir FIB & FEB",
-    category: "Kebersihan & Pertamanan",
-    unit: "Unit Kebersihan & Pertamanan USU",
-    desc: "Air meluap saat hujan karena parit tersumbat ranting dan plastik.",
-    severityWeight: 3,
-    upvotes: 6,
-    hoursPending: 24,
-    status: "Selesai",
-    x: 26,
-    y: 72,
-    afterProof: "Saluran parit telah dibersihkan tim pertamanan & aliran air kembali normal."
-  }
-];
-
-let votedIds = new Set();
+// =====================================================
+// SIGAP Ruang - script.js (portal pelapor, data dari Supabase)
+// =====================================================
+const LEVEL_STEP = 100;
+let USER_NAME = "";
 let currentFilter = "all";
-let userPoints = 340;
-const USER_NAME = "Nabilah Putri Ayli";
 
-// Statistik kontribusi untuk lencana & profil
-let profileStats = { validPhotos: 5, quickElectric: 1, validUpvotes: 10 };
+// Batas koordinat GAMBAR PETA (juga dipakai sebagai batas geofence).
+const MAP_BOUNDS = { north: 3.5700, south: 3.5590, west: 98.6510, east: 98.6640 };
 
-// Riwayat perolehan poin (terbaru di atas)
-let pointHistory = [
-  { title: "Laporan Tervalidasi: Tiang Lampu Miring", date: "26 Nov 2026", pts: 50 },
-  { title: "Laporan Selesai: Kabel Menjuntai Fasilkom-TI", date: "22 Nov 2026", pts: 75 },
-  { title: "Validasi Komunitas (Upvote Akurat)", date: "20 Nov 2026", pts: 15 }
-];
+let reports = [], votedIds = new Set(), userPoints = 0, pointHistory = [];
+let profileStats = { validUpvotes: 0 };
 
-function todayLabel() {
-  return new Date().toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" });
+async function loadData() {
+  const [rep, vts, prof, hist] = await Promise.all([
+    sb.from("reports").select("*").order("created_at", { ascending: false }),
+    sb.from("upvotes").select("report_id").eq("user_id", currentUser.id),
+    sb.from("profiles").select("*").eq("id", currentUser.id).single(),
+    sb.from("point_history").select("*").eq("user_id", currentUser.id).order("created_at", { ascending: false })
+  ]);
+  const err = rep.error || vts.error || prof.error || hist.error;
+  if (err) { showToast("⚠️ Gagal memuat data: " + err.message); return; }
+  reports = rep.data.map(mapReport);
+  votedIds = new Set(vts.data.map((v) => v.report_id));
+  userPoints = prof.data.points;
+  USER_NAME = prof.data.nama || currentUser.email;
+  profileStats.validUpvotes = votedIds.size;
+  pointHistory = hist.data.map((p) => ({
+    title: p.title, pts: p.pts,
+    date: new Date(p.created_at).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" })
+  }));
+  document.querySelectorAll(".js-name").forEach((el) => (el.textContent = USER_NAME));
+  document.querySelectorAll(".js-fak").forEach((el) => (el.textContent = prof.data.fakultas || ""));
+  document.querySelectorAll(".js-nim").forEach((el) => (el.textContent = prof.data.nim || "-"));
 }
 
-function addPoints(title, pts) {
-  userPoints += pts;
-  pointHistory.unshift({ title, date: todayLabel(), pts });
-  document.getElementById("userPointsBadge").textContent = `⭐ ${userPoints} Poin`;
-}
-let pendingFinishId = null;
-
-// Toast Notifikasi
-function showToast(message) {
-  const toast = document.getElementById("toastNotification");
-  toast.textContent = message;
-  toast.classList.remove("hidden");
-  setTimeout(() => {
-    toast.classList.add("hidden");
-  }, 3500);
+function refreshAll() {
+  renderPortalMapAndList();
+  renderProfile();
 }
 
-// Rumus Weighted Scoring sesuai proposal SIGAP Ruang
-function calculatePriorityScore(report) {
-  if (report.status === "Selesai") return 0;
-  const score =
-    report.severityWeight * 10 +
-    report.upvotes * 3 +
-    report.hoursPending * 0.5;
-  return score.toFixed(1);
-}
-
-// Switch antara Portal Pelapor & Dasbor Sarpras USU
-function switchAppMode(mode) {
-  const pelaporView = document.getElementById("pelaporView");
-  const adminView = document.getElementById("adminView");
-  const btnPelapor = document.getElementById("btnModePelapor");
-  const btnAdmin = document.getElementById("btnModeAdmin");
-
-  if (mode === "pelapor") {
-    pelaporView.classList.remove("hidden");
-    adminView.classList.add("hidden");
-    btnPelapor.classList.add("active");
-    btnAdmin.classList.remove("active");
-  } else {
-    pelaporView.classList.add("hidden");
-    adminView.classList.remove("hidden");
-    btnPelapor.classList.remove("active");
-    btnAdmin.classList.add("active");
-    renderAdminDashboard();
-  }
-}
-
-// Navigasi Tab Portal Web Pelapor
 function switchPortalTab(tabId, btnEl) {
   document.querySelectorAll(".tab-content").forEach((el) => el.classList.remove("active"));
   document.querySelectorAll(".tab-btn").forEach((el) => el.classList.remove("active"));
-
   document.getElementById(tabId).classList.add("active");
   btnEl.classList.add("active");
 
   if (tabId === "tabRiwayat") renderHistory();
   if (tabId === "tabProfil") renderProfile();
+  if (tabId === "tabLapor") requestGPS();
 }
 
-// Filter Status pada Live Hazard Map
 function filterReports(status, chipEl) {
   currentFilter = status;
   document.querySelectorAll(".filter-chip").forEach((c) => c.classList.remove("active"));
   chipEl.classList.add("active");
   renderPortalMapAndList();
-renderProfile();
 }
 
-// Render Peta & Daftar Laporan di Portal Web
 function renderPortalMapAndList() {
   const pinsContainer = document.getElementById("mapPinsContainer");
   const listContainer = document.getElementById("reportListContainer");
-  const countLabel = document.getElementById("reportCountLabel");
+  const filtered = currentFilter === "all" ? reports : reports.filter((r) => r.status === currentFilter);
 
-  const filtered =
-    currentFilter === "all"
-      ? reports
-      : reports.filter((r) => r.status === currentFilter);
-
-  countLabel.textContent = `${filtered.length} Laporan`;
+  document.getElementById("reportCountLabel").textContent = `${filtered.length} Laporan`;
   pinsContainer.innerHTML = "";
   listContainer.innerHTML = "";
 
   filtered.forEach((item) => {
-    // 1. Tambah Pin pada Peta Kampus
     const pin = document.createElement("div");
     pin.className = `map-pin pin-${item.status}`;
     pin.style.left = `${item.x}%`;
@@ -159,78 +74,65 @@ function renderPortalMapAndList() {
     pin.title = `${item.title} — ${item.location} (${item.status})`;
     pinsContainer.appendChild(pin);
 
-    // 2. Tambah Kartu Laporan
     const isVoted = votedIds.has(item.id);
     const card = document.createElement("div");
     card.className = "report-card";
     card.innerHTML = `
       <div class="card-top">
-        <h4>${item.title}</h4>
+        <h4>${esc(item.title)}</h4>
         <span class="status-badge status-${item.status}">${item.status}</span>
       </div>
-      <div class="card-meta">📍 ${item.location} • ${item.category}</div>
-      <p class="card-desc">${item.desc}</p>
-      ${
-        item.afterProof
-          ? `<div class="before-after-box">✅ <strong>Bukti Perbaikan (After):</strong> ${item.afterProof}</div>`
-          : ""
-      }
+      <div class="card-meta">📍 ${esc(item.location)} • ${esc(item.category)}</div>
+      <p class="card-desc">${esc(item.desc)}</p>
+      ${photoBlock(item)}
+      ${item.afterProof ? `<div class="before-after-box">✅ <strong>Bukti Perbaikan (After):</strong> ${esc(item.afterProof)}</div>` : ""}
       <div class="card-footer">
-        <span>Tujuan: <strong>${item.unit}</strong></span>
-        <button class="upvote-btn ${isVoted ? "voted" : ""}" onclick="toggleUpvote(${item.id})">
-          👍 Dukung (${item.upvotes})
-        </button>
-      </div>
-    `;
+        <span>Tujuan: <strong>${esc(item.unit)}</strong></span>
+        <button class="upvote-btn ${isVoted ? "voted" : ""}" onclick="toggleUpvote(${item.id})">👍 Dukung (${item.upvotes})</button>
+      </div>`;
     listContainer.appendChild(card);
   });
 }
 
-// Fitur Validasi Komunitas (Upvote)
-function toggleUpvote(id) {
+async function toggleUpvote(id) {
   const target = reports.find((r) => r.id === id);
   if (!target) return;
-
-  if (votedIds.has(id)) {
-    votedIds.delete(id);
-    target.upvotes -= 1;
-    profileStats.validUpvotes = Math.max(0, profileStats.validUpvotes - 1);
-  } else {
-    votedIds.add(id);
-    target.upvotes += 1;
-    profileStats.validUpvotes += 1;
-  }
-  renderPortalMapAndList();
-renderProfile();
+  const voted = votedIds.has(id);
+  const { error } = voted
+    ? await sb.from("upvotes").delete().eq("user_id", currentUser.id).eq("report_id", id)
+    : await sb.from("upvotes").insert({ user_id: currentUser.id, report_id: id });
+  if (error) { showToast("⚠️ Gagal: " + error.message); return; }
+  if (voted) { votedIds.delete(id); target.upvotes = Math.max(0, target.upvotes - 1); }
+  else { votedIds.add(id); target.upvotes += 1; }
+  profileStats.validUpvotes = votedIds.size;
+  refreshAll();
 }
 
-// Simulasi Geofencing Kampus USU (Dalam vs Luar Pagar Kampus)
-function setGeofence(isInside) {
-  const blockedBox = document.getElementById("geofenceBlockedBox");
-  const form = document.getElementById("reportForm");
-  const btnIn = document.getElementById("geoInsideBtn");
-  const btnOut = document.getElementById("geoOutsideBtn");
-
-  if (isInside) {
-    blockedBox.classList.add("hidden");
-    form.classList.remove("hidden");
-    btnIn.classList.add("active");
-    btnOut.classList.remove("active");
-  } else {
-    blockedBox.classList.remove("hidden");
-    form.classList.add("hidden");
-    btnIn.classList.remove("active");
-    btnOut.classList.add("active");
-  }
+function renderHistory() {
+  const container = document.getElementById("historyContainer");
+  const mine = reports.filter((r) => r.mine);
+  container.innerHTML = mine.length ? "" : `<p class="card-desc">Belum ada laporan. Buat laporan pertama Anda!</p>`;
+  mine.forEach((item) => {
+    const card = document.createElement("div");
+    card.className = "report-card";
+    card.innerHTML = `
+      <div class="card-top">
+        <h4>${esc(item.title)}</h4>
+        <span class="status-badge status-${item.status}">${item.status}</span>
+      </div>
+      <div class="card-meta">📍 ${esc(item.location)} • Unit: ${esc(item.unit)}</div>
+      ${photoBlock(item)}
+      ${item.afterProof
+        ? `<div class="before-after-box">📸 <strong>Dokumentasi Selesai:</strong> ${esc(item.afterProof)}</div>`
+        : `<p class="card-desc">Menunggu pembaruan dokumentasi dari petugas kampus.</p>`}`;
+    container.appendChild(card);
+  });
 }
 
-// Auto-Routing Unit Internal Kampus USU
 function getTargetUnit(location, category) {
   if (category === "K3L & Bahaya Fisik") return "Unit K3L & Keamanan Kampus USU";
   if (category === "Kebersihan & Pertamanan") return "Unit Kebersihan & Pertamanan USU";
-  if (location.includes("Fasilkom") || location.includes("FIB")) {
-    return "Sub-bagian Perlengkapan & Sarpras Fakultas";
-  }
+  if (location.startsWith("Fakultas")) return "Sub-bagian Perlengkapan & Sarpras Fakultas";
   return "Biro Aset & Sarpras Rektorat USU";
 }
 
@@ -240,170 +142,206 @@ function updateAutoRouting() {
   document.getElementById("autoRoutingTarget").textContent = getTargetUnit(loc, cat);
 }
 
-// Submit Laporan Baru
-function submitReport(e) {
-  e.preventDefault();
-  const locSelect = document.getElementById("inputLocation");
-  const selectedOpt = locSelect.options[locSelect.selectedIndex];
-
-  const location = locSelect.value;
-  const category = document.getElementById("inputCategory").value;
-  const title = document.getElementById("inputTitle").value;
-  const desc = document.getElementById("inputDesc").value;
-
-  const severityMap = {
-    "K3L & Bahaya Fisik": 5,
-    "Listrik & Penerangan": 4,
-    "Infrastruktur Gedung": 3,
-    "Kebersihan & Pertamanan": 2
-  };
-
-  const newReport = {
-    id: Date.now(),
-    title,
-    location,
-    category,
-    unit: getTargetUnit(location, category),
-    desc,
-    severityWeight: severityMap[category] || 3,
-    upvotes: 1,
-    hoursPending: 0,
-    status: "Menunggu",
-    x: Number(selectedOpt.dataset.x) + (Math.random() * 6 - 3),
-    y: Number(selectedOpt.dataset.y) + (Math.random() * 6 - 3),
-    afterProof: null
-  };
-
-  newReport.mine = true;
-  reports.unshift(newReport);
-  profileStats.validPhotos += 1;
-  if (category === "Listrik & Penerangan" || category === "K3L & Bahaya Fisik") profileStats.quickElectric += 1;
-  addPoints(`Laporan Baru: ${title}`, 15);
-
-  e.target.reset();
+function pilihKategori(btn) {
+  document.querySelectorAll(".cat-card").forEach((c) => c.classList.remove("active"));
+  btn.classList.add("active");
+  document.getElementById("inputCategory").value = btn.dataset.cat;
   updateAutoRouting();
-  showToast(`✅ Laporan diteruskan ke ${newReport.unit} (+15 Poin)!`);
-
-  // Kembali ke tab Peta
-  const firstTabBtn = document.querySelector(".sub-nav-tabs .tab-btn");
-  switchPortalTab("tabPeta", firstTabBtn);
-  renderPortalMapAndList();
-renderProfile();
 }
 
-// Render Tab Riwayat
-function renderHistory() {
-  const container = document.getElementById("historyContainer");
-  container.innerHTML = "";
-  reports.forEach((item) => {
-    const card = document.createElement("div");
-    card.className = "report-card";
-    card.innerHTML = `
-      <div class="card-top">
-        <h4>${item.title}</h4>
-        <span class="status-badge status-${item.status}">${item.status}</span>
-      </div>
-      <div class="card-meta">📍 ${item.location} • Unit: ${item.unit}</div>
-      ${
-        item.afterProof
-          ? `<div class="before-after-box">📸 <strong>Dokumentasi Selesai:</strong> ${item.afterProof}</div>`
-          : `<p class="card-desc">Menunggu pembaruan dokumentasi dari petugas kampus.</p>`
-      }
-    `;
-    container.appendChild(card);
-  });
+function locationChanged() {
+  locationManual = true; // pengguna mengubah manual: pin memakai titik gedung, bukan GPS
+  updateAutoRouting();
 }
 
-// Render Dasbor Admin & Pengelola Internal Kampus
-function renderAdminDashboard() {
-  document.getElementById("statTotal").textContent = reports.length;
-  document.getElementById("statMenunggu").textContent = reports.filter((r) => r.status === "Menunggu").length;
-  document.getElementById("statDiproses").textContent = reports.filter((r) => r.status === "Diproses").length;
-  document.getElementById("statSelesai").textContent = reports.filter((r) => r.status === "Selesai").length;
+// ---------- GPS & Geofencing ----------
+let gps = null;             // {lat, lng, acc} posisi perangkat saat ini
+let gpsStatus = "idle";     // idle | loading | ok | error
+let locationManual = false;
+let photoData = null;
+let photoMeta = null;       // {lat, lng, time} dibaca dari foto
 
-  const sorted = [...reports].sort(
-    (a, b) => Number(calculatePriorityScore(b)) - Number(calculatePriorityScore(a))
+function insideBounds(lat, lng) {
+  return lat <= MAP_BOUNDS.north && lat >= MAP_BOUNDS.south && lng >= MAP_BOUNDS.west && lng <= MAP_BOUNDS.east;
+}
+
+function latLngToXY(lat, lng) {
+  return {
+    x: ((lng - MAP_BOUNDS.west) / (MAP_BOUNDS.east - MAP_BOUNDS.west)) * 100,
+    y: ((MAP_BOUNDS.north - lat) / (MAP_BOUNDS.north - MAP_BOUNDS.south)) * 100
+  };
+}
+
+function xyToLatLng(x, y) {
+  return {
+    lat: MAP_BOUNDS.north - (y / 100) * (MAP_BOUNDS.north - MAP_BOUNDS.south),
+    lng: MAP_BOUNDS.west + (x / 100) * (MAP_BOUNDS.east - MAP_BOUNDS.west)
+  };
+}
+
+// Melapor boleh dari mana saja. Lokasi & waktu diambil dari foto (EXIF), bukan dari posisi pengirim.
+function requestGPS() {
+  if (!navigator.geolocation) { gpsStatus = "error"; updateCameraClock(); return; }
+  gpsStatus = "loading";
+  updateCameraClock();
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      gps = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: pos.coords.accuracy };
+      gpsStatus = "ok";
+      updateCameraClock();
+      if (!photoData) pickNearest(gps.lat, gps.lng);
+    },
+    () => { gpsStatus = "error"; updateCameraClock(); },
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
   );
+}
 
-  const tbody = document.getElementById("adminTableBody");
-  tbody.innerHTML = "";
-
-  sorted.forEach((item) => {
-    const score = calculatePriorityScore(item);
-    let actionHtml = `<span>✅ Tuntas</span>`;
-
-    if (item.status === "Menunggu") {
-      actionHtml = `<button class="action-btn btn-process" onclick="processTicket(${item.id})">Proses Tiket</button>`;
-    } else if (item.status === "Diproses") {
-      actionHtml = `<button class="action-btn btn-finish" onclick="openProofModal(${item.id})">Selesaikan & Bukti</button>`;
-    }
-
-    const tr = document.createElement("tr");
-    tr.innerHTML = `
-      <td><span class="score-pill">${item.status === "Selesai" ? "-" : score + " pts"}</span></td>
-      <td>
-        <strong>${item.title}</strong><br />
-        <small style="color:#64748b">📍 ${item.location} (${item.category})</small>
-      </td>
-      <td>${item.unit}</td>
-      <td>👍 ${item.upvotes}</td>
-      <td><span class="status-badge status-${item.status}">${item.status}</span></td>
-      <td>${actionHtml}</td>
-    `;
-    tbody.appendChild(tr);
+// Pilih gedung terdekat dari sebuah koordinat (jika di dalam peta kampus)
+function pickNearest(lat, lng) {
+  if (locationManual || !insideBounds(lat, lng)) return false;
+  const me = latLngToXY(lat, lng);
+  const select = document.getElementById("inputLocation");
+  let best = null, min = Infinity;
+  [...select.options].forEach((o) => {
+    const d = Math.hypot(me.x - Number(o.dataset.x), me.y - Number(o.dataset.y));
+    if (d < min) { min = d; best = o; }
   });
+  if (!best) return false;
+  select.value = best.value;
+  updateAutoRouting();
+  showToast(`📍 Lokasi terdeteksi: ${best.text}`);
+  return true;
 }
 
-// Proses Tiket oleh Petugas
-function processTicket(id) {
-  const item = reports.find((r) => r.id === id);
-  if (!item) return;
-  item.status = "Diproses";
-  showToast(`🟡 Tiket "${item.title}" sedang diproses petugas.`);
-  renderAdminDashboard();
-  renderPortalMapAndList();
-renderProfile();
+function coordText() {
+  if (gps) return `${gps.lat.toFixed(5)}° N, ${gps.lng.toFixed(5)}° E`;
+  const sel = document.getElementById("inputLocation");
+  const o = sel.options[sel.selectedIndex];
+  const c = xyToLatLng(Number(o.dataset.x), Number(o.dataset.y));
+  return `${c.lat.toFixed(5)}° N, ${c.lng.toFixed(5)}° E`;
 }
 
-// Modal Bukti Penyelesaian Tiket
-function openProofModal(id) {
-  pendingFinishId = id;
-  document.getElementById("proofModal").classList.remove("hidden");
-}
-
-function closeProofModal() {
-  pendingFinishId = null;
-  document.getElementById("proofModal").classList.add("hidden");
-}
-
-function confirmFinishTicket() {
-  const item = reports.find((r) => r.id === pendingFinishId);
-  if (!item) return;
-
-  const note = document.getElementById("proofNoteInput").value.trim();
-  item.status = "Selesai";
-  item.afterProof = note || "Perbaikan selesai dilakukan oleh tim Sarpras USU.";
-
-  if (item.mine) addPoints(`Laporan Selesai: ${item.title}`, 75);
-
-  closeProofModal();
-  showToast(`🟢 Tiket "${item.title}" ditandai selesai.`);
-  renderAdminDashboard();
-  renderPortalMapAndList();
-renderProfile();
-}
-
-// Update Watermark Waktu Kamera Geotagging
 function updateCameraClock() {
   const wm = document.getElementById("cameraWatermark");
-  if (!wm) return;
-  const now = new Date();
-  wm.textContent = `3.5625° N, 98.6565° E • ${now.toLocaleTimeString("id-ID")} WIB`;
+  const tag = document.getElementById("gpsTag");
+  if (!wm || !tag) return;
+  wm.textContent = `${coordText()} • ${new Date().toLocaleTimeString("id-ID")} WIB`;
+  if (gpsStatus === "loading") tag.textContent = "⏳ Mencari GPS...";
+  else if (gpsStatus === "error") tag.textContent = "⚠️ GPS tidak aktif (pilih lokasi manual)";
+  else if (gpsStatus === "ok" && insideBounds(gps.lat, gps.lng)) tag.textContent = "📍 Anda berada di area kampus USU";
+  else if (gpsStatus === "ok") tag.textContent = "🏠 Di luar kampus - tetap bisa melapor";
+  else tag.textContent = "📍 Lokasi dibaca dari foto";
 }
 
-// ===== Profil Kontributor =====
-const LEVEL_STEP = 100; // setiap 100 poin naik 1 level
+// Baca lokasi & waktu ambil foto dari data EXIF (berlaku untuk foto kamera maupun galeri)
+async function readPhotoMeta(file) {
+  let lat = null, lng = null, time = new Date(file.lastModified || Date.now());
+  try {
+    const g = await exifr.gps(file);
+    if (g && g.latitude != null) { lat = g.latitude; lng = g.longitude; }
+  } catch (e) {}
+  try {
+    const t = await exifr.parse(file, { tiff: true, exif: true });
+    if (t && t.DateTimeOriginal) time = t.DateTimeOriginal;
+  } catch (e) {}
+  // Foto baru saja diambil tapi EXIF tanpa lokasi: pakai GPS perangkat
+  const fresh = Date.now() - time.getTime() < 3 * 60 * 1000;
+  if (lat == null && fresh && gps) { lat = gps.lat; lng = gps.lng; }
+  return { lat, lng, time };
+}
 
+async function handlePhoto(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  requestGPS();
+  try {
+    const m = await readPhotoMeta(file);
+    photoMeta = m;
+    const where = m.lat != null ? `${m.lat.toFixed(5)}° N, ${m.lng.toFixed(5)}° E` : "Lokasi foto tidak terekam";
+    photoData = await compressImage(file, `${where} • ${m.time.toLocaleString("id-ID")}`);
+    const prev = document.getElementById("photoPreview");
+    prev.src = photoData;
+    prev.classList.remove("hidden");
+    document.getElementById("cameraPrompt").classList.add("hidden");
+    document.getElementById("retakeBtn").classList.remove("hidden");
+    if (m.lat == null) showToast("ℹ️ Lokasi foto tidak terbaca. Pilih gedung secara manual.");
+    else if (insideBounds(m.lat, m.lng)) { if (!pickNearest(m.lat, m.lng)) showToast("✅ Foto diambil di area kampus."); }
+    else showToast("⚠️ Foto diambil di luar area kampus. Pastikan gedung yang dipilih sudah benar.");
+  } catch (err) {
+    photoData = null; photoMeta = null;
+    showToast("⚠️ Foto tidak bisa dibaca. Coba foto lain.");
+  }
+}
+
+function resetPhotoUI() {
+  photoData = null;
+  photoMeta = null;
+  locationManual = false;
+  document.getElementById("photoPreview").classList.add("hidden");
+  document.getElementById("cameraPrompt").classList.remove("hidden");
+  document.getElementById("retakeBtn").classList.add("hidden");
+  document.getElementById("inputCategory").value = "";
+  document.querySelectorAll(".cat-card").forEach((c) => c.classList.remove("active"));
+}
+
+// ---------- Kirim laporan ----------
+async function submitReport(e) {
+  e.preventDefault();
+  const form = e.target;
+  if (!photoData) { showToast("📷 Ambil foto kerusakan dulu."); return; }
+  const category = document.getElementById("inputCategory").value;
+  if (!category) { showToast("⚠️ Pilih jenis kerusakan dulu."); return; }
+
+  const locSelect = document.getElementById("inputLocation");
+  const selectedOpt = locSelect.options[locSelect.selectedIndex];
+  const location = locSelect.value;
+  const desc = document.getElementById("inputDesc").value.trim();
+  let title = document.getElementById("inputTitle").value.trim();
+  if (!title) title = `${category} - ${selectedOpt.text}`;
+
+  const severityMap = { "K3L & Bahaya Fisik": 5, "Listrik & Penerangan": 4, "Infrastruktur Gedung": 3, "Kebersihan & Pertamanan": 2 };
+  const clamp = (v) => Math.max(3, Math.min(97, v));
+  let x, y;
+  if (photoMeta && photoMeta.lat != null && insideBounds(photoMeta.lat, photoMeta.lng) && !locationManual) {
+    const p = latLngToXY(photoMeta.lat, photoMeta.lng);
+    x = clamp(p.x); y = clamp(p.y);
+  } else {
+    x = clamp(Number(selectedOpt.dataset.x) + (Math.random() * 2 - 1));
+    y = clamp(Number(selectedOpt.dataset.y) + (Math.random() * 2 - 1));
+  }
+
+  const btn = form.querySelector("button[type=submit]");
+  btn.disabled = true;
+  let unit;
+  try {
+    const photoUrl = await uploadDataUrl(photoData, `${currentUser.id}/${Date.now()}.jpg`);
+    const { data, error } = await sb.from("reports").insert({
+      user_id: currentUser.id, title, location, category,
+      unit: getTargetUnit(location, category), description: desc,
+      severity_weight: severityMap[category] || 3, x, y, photo_url: photoUrl
+    }).select().single();
+    if (error) throw error;
+    await sb.from("upvotes").insert({ user_id: currentUser.id, report_id: data.id }); // dukungan dari pelapor sendiri
+    data.upvotes = 1;
+    votedIds.add(data.id);
+    profileStats.validUpvotes = votedIds.size;
+    reports.unshift(mapReport(data));
+    unit = data.unit;
+  } catch (err) {
+    showToast("⚠️ Gagal mengirim laporan: " + (err.message || err));
+    btn.disabled = false;
+    return;
+  }
+  btn.disabled = false;
+  form.reset();
+  resetPhotoUI();
+  updateAutoRouting();
+  showToast(`✅ Laporan diteruskan ke ${unit}!`);
+  switchPortalTab("tabPeta", document.querySelector(".sub-nav-tabs .tab-btn"));
+  refreshAll();
+}
+
+// ---------- Profil ----------
 function getRankTitle(level) {
   if (level >= 3) return "🛡️ Duta Kampus";
   if (level === 2) return "🌟 Pelapor Aktif";
@@ -412,51 +350,39 @@ function getRankTitle(level) {
 
 function renderProfile() {
   const level = Math.max(1, Math.floor(userPoints / LEVEL_STEP));
-  const into = userPoints - level * LEVEL_STEP;
-  const pct = Math.max(0, Math.min(100, (into / LEVEL_STEP) * 100));
+  const pct = Math.max(0, Math.min(100, ((userPoints % LEVEL_STEP) / LEVEL_STEP) * 100));
+  const mine = reports.filter((r) => r.mine);
 
+  document.getElementById("userPointsBadge").textContent = `⭐ ${userPoints} Poin`;
   document.getElementById("profPoints").textContent = userPoints;
   document.getElementById("profLevel").textContent = `Level ${level}`;
   document.getElementById("profRank").textContent = getRankTitle(level);
+  document.getElementById("histRank").textContent = getRankTitle(level);
   document.getElementById("profLevelFill").style.width = `${pct}%`;
   document.getElementById("profLevelHint").textContent =
-    `${(level + 1) * LEVEL_STEP - userPoints} poin lagi menuju Level ${level + 1}`;
-  document.getElementById("profAvatar").textContent = USER_NAME.split(" ")
-    .slice(0, 2).map((w) => w[0]).join("").toUpperCase();
+    `${LEVEL_STEP - (userPoints % LEVEL_STEP)} poin lagi menuju Level ${level + 1}`;
+  document.getElementById("profAvatar").textContent =
+    USER_NAME.split(" ").slice(0, 2).map((w) => w[0]).join("").toUpperCase();
 
-  const mine = reports.filter((r) => r.mine);
-  document.getElementById("profStatReports").textContent = mine.length + 3;
-  document.getElementById("profStatDone").textContent = mine.filter((r) => r.status === "Selesai").length + 1;
+  document.getElementById("profStatReports").textContent = mine.length;
+  document.getElementById("profStatDone").textContent = mine.filter((r) => r.status === "Selesai").length;
   document.getElementById("profStatVotes").textContent = profileStats.validUpvotes;
-
-  const badges = [
-    { icon: "👁️", name: "Mata Elang", color: "green", desc: "5+ Foto Valid", val: profileStats.validPhotos, goal: 5 },
-    { icon: "⚡", name: "Tanggap Cepat", color: "amber", desc: "Lapor Bahaya Listrik", val: profileStats.quickElectric, goal: 1 },
-    { icon: "👥", name: "Warga Peduli", color: "blue", desc: "10+ Upvote Valid", val: profileStats.validUpvotes, goal: 10 }
-  ];
-  document.getElementById("badgeContainer").innerHTML = badges.map((b) => {
-    const done = b.val >= b.goal;
-    const pctB = Math.min(100, (b.val / b.goal) * 100);
-    return `
-      <div class="badge-card badge-${b.color} ${done ? "" : "locked"}">
-        <div class="badge-icon">${b.icon}</div>
-        <strong>${b.name}</strong>
-        <small>${b.desc}</small>
-        <div class="badge-progress"><div style="width:${pctB}%"></div></div>
-        <small>${done ? "Terbuka ✓" : `${b.val}/${b.goal}`}</small>
-      </div>`;
-  }).join("");
 
   document.getElementById("pointHistoryList").innerHTML = pointHistory.map((p) => `
     <div class="point-item">
-      <div><strong>${p.title}</strong><small>${p.date}</small></div>
+      <div><strong>${esc(p.title)}</strong><small>${esc(p.date)}</small></div>
       <span class="point-plus">+${p.pts}</span>
     </div>`).join("");
 }
 
-// Inisialisasi Awal
-setInterval(updateCameraClock, 1000);
-updateCameraClock();
-updateAutoRouting();
-renderPortalMapAndList();
-renderProfile();
+// ---------- Inisialisasi ----------
+(async function init() {
+  currentUser = await requireAuth("user");
+  if (!currentUser) return;
+  await loadData();
+  setInterval(updateCameraClock, 1000);
+  updateAutoRouting();
+  requestGPS();
+  updateCameraClock();
+  refreshAll();
+})();
