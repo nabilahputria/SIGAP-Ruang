@@ -106,7 +106,7 @@
               </label>
               <div class="camera-watermark" id="cameraWatermark">Memuat...</div>
             </div>
-            <input type="file" id="inputPhoto" accept="image/*" class="file-input hidden" onchange="handlePhoto(event)" />
+            <input type="file" id="inputPhoto" accept="image/*" capture="environment" class="file-input hidden" onchange="handlePhoto(event)" />
             <button type="button" class="btn-secondary retake-btn hidden" id="retakeBtn" onclick="document.getElementById('inputPhoto').click()">🔄 Ganti Foto</button>
 
             <div class="routing-box">

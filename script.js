@@ -60,7 +60,17 @@ function filterReports(status, chipEl) {
 function renderPortalMapAndList() {
   const pinsContainer = document.getElementById("mapPinsContainer");
   const listContainer = document.getElementById("reportListContainer");
-  const filtered = currentFilter === "all" ? reports : reports.filter((r) => r.status === currentFilter);
+  const base = currentFilter === "all" ? reports : reports.filter((r) => r.status === currentFilter);
+
+  // Laporan aktif diurutkan berdasarkan skor prioritas (dukungan, keparahan, lama menunggu).
+  // Laporan yang sudah selesai ditaruh di bawah.
+  const filtered = [...base].sort((a, b) => {
+    const aDone = a.status === "Selesai";
+    const bDone = b.status === "Selesai";
+    if (aDone !== bDone) return aDone ? 1 : -1;
+    if (!aDone) return Number(calculatePriorityScore(b)) - Number(calculatePriorityScore(a));
+    return b.createdAt - a.createdAt;
+  });
 
   document.getElementById("reportCountLabel").textContent = `${filtered.length} Laporan`;
   pinsContainer.innerHTML = "";
@@ -79,7 +89,7 @@ function renderPortalMapAndList() {
     card.className = "report-card";
     card.innerHTML = `
       <div class="card-top">
-        <h4>${esc(item.title)}</h4>
+        <h4>${item.status !== "Selesai" && item.upvotes >= 2 ? "🔥 " : ""}${esc(item.title)}</h4>
         <span class="status-badge status-${item.status}">${item.status}</span>
       </div>
       <div class="card-meta">📍 ${esc(item.location)} • ${esc(item.category)}</div>
@@ -386,3 +396,6 @@ function renderProfile() {
   updateCameraClock();
   refreshAll();
 })();
+
+
+setInterval(async () => { await loadData(); refreshAll(); }, 30000); // cek tiap 30 detik
